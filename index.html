@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f7ff">
+<title>20ターゲットチャレンジ</title>
+<style>
+  :root { color-scheme: light; --ink:#202744; --red:#ed4055; --blue:#5368e8; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; min-height:100dvh; padding:16px;
+    font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;
+    color:var(--ink); background:linear-gradient(160deg,#f7f8ff,#e9f0ff);
+    display:flex; justify-content:center;
+  }
+  .app { width:min(100%,560px); display:flex; flex-direction:column; gap:14px; }
+  header { text-align:center; padding-top:5px; }
+  h1 { margin:0; font-size:clamp(24px,6vw,34px); letter-spacing:.03em; }
+  .subtitle { margin:5px 0 0; color:#66708d; font-size:13px; }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .stat { background:#fff; border:1px solid #e1e6f5; border-radius:16px; padding:12px; text-align:center; box-shadow:0 4px 14px #26345c0a; }
+  .stat-label { display:block; color:#747d98; font-size:12px; }
+  .stat-value { display:block; font-weight:800; font-size:clamp(23px,6vw,30px); font-variant-numeric:tabular-nums; }
+  #field {
+    position:relative; width:100%; height:clamp(330px,53dvh,560px);
+    min-height:330px; overflow:hidden; border-radius:22px;
+    border:2px solid #dfe5fa;
+    background-color:#fff;
+    background-image:radial-gradient(#dce3fa 1px,transparent 1px);
+    background-size:20px 20px;
+    box-shadow:0 8px 25px #26345c10;
+    touch-action:manipulation;
+  }
+  .target {
+    position:absolute; width:clamp(58px,15vw,72px); aspect-ratio:1;
+    padding:0; border:0; border-radius:50%; cursor:pointer;
+    background:radial-gradient(circle, #fff 0 17%, var(--red) 18% 37%, #fff 38% 57%, var(--red) 58% 100%);
+    box-shadow:0 4px 0 #b72a40,0 6px 12px #a82b4430;
+    transform:translate(-50%,-50%);
+    -webkit-tap-highlight-color:transparent;
+    touch-action:manipulation;
+  }
+  .target:active { filter:brightness(1.08); }
+  .target.pop { animation:pop .16s ease-out forwards; }
+  @keyframes pop { to { opacity:0; transform:translate(-50%,-50%) scale(1.35); } }
+  .panel { background:#fff; border:1px solid #e1e6f5; border-radius:18px; padding:15px; text-align:center; }
+  .message { min-height:24px; margin:0 0 10px; color:#606b88; font-size:14px; }
+  button.action {
+    border:0; border-radius:999px; padding:13px 25px; min-height:48px;
+    background:var(--blue); color:white; font-size:16px; font-weight:750;
+    box-shadow:0 4px 0 #3549bd; cursor:pointer;
+  }
+  button.action:active { transform:translateY(2px); box-shadow:0 2px 0 #3549bd; }
+  button.secondary { background:#eef1ff; color:#3c4eb9; box-shadow:none; }
+  .row { display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap; }
+  .best { margin:10px 0 0; color:#69738f; font-size:13px; }
+  .sound { display:flex; justify-content:flex-end; }
+  .sound label { display:flex; align-items:center; gap:7px; font-size:13px; color:#626d89; }
+  .hidden { display:none !important; }
+  .result-time { font-size:clamp(36px,10vw,52px); font-weight:900; color:var(--blue); font-variant-numeric:tabular-nums; }
+  @media (max-height:650px) { #field { height:45dvh; min-height:270px; } body { padding:10px; } .app { gap:9px; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1>🎯 20ターゲットチャレンジ</h1>
+    <p class="subtitle">20個の的をタップするまでのタイムに挑戦！</p>
+  </header>
+
+  <section class="stats" aria-label="ゲーム状況">
+    <div class="stat"><span class="stat-label">タップ数</span><span class="stat-value" id="count">0 / 20</span></div>
+    <div class="stat"><span class="stat-label">タイム</span><span class="stat-value" id="timer">0.00秒</span></div>
+  </section>
+
+  <div id="field" aria-label="的が表示されるゲームエリア"></div>
+
+  <section class="panel">
+    <p class="message" id="message">スタートを押すと的が3個出現します。</p>
+    <div id="startArea"><button class="action" id="startBtn">ゲームスタート</button></div>
+    <div id="resultArea" class="hidden">
+      <div class="result-time" id="finalTime">0.00秒</div>
+      <p id="resultMessage">クリア！</p>
+      <div class="row"><button class="action" id="retryBtn">もう一度遊ぶ</button></div>
+    </div>
+    <p class="best">自己ベスト：<strong id="best">---</strong></p>
+  </section>
+
+  <div class="sound">
+    <label><input type="checkbox" id="soundToggle" checked> 効果音 ON</label>
+  </div>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const TOTAL = 20;
+  const TARGET_SIZE = 66;
+  const field = document.getElementById("field");
+  const countEl = document.getElementById("count");
+  const timerEl = document.getElementById("timer");
+  const messageEl = document.getElementById("message");
+  const startArea = document.getElementById("startArea");
+  const resultArea = document.getElementById("resultArea");
+  const finalTimeEl = document.getElementById("finalTime");
+  const resultMessageEl = document.getElementById("resultMessage");
+  const bestEl = document.getElementById("best");
+  const soundToggle = document.getElementById("soundToggle");
+
+  let count = 0;
+  let startedAt = 0;
+  let timerInterval = null;
+  let running = false;
+  let audioContext = null;
+  let positions = [];
+  let lastPosition = null;
+  let bestMs = readBest();
+
+  function readBest() {
+    try {
+      const value = Number(localStorage.getItem("targetChallengeBest"));
+      return Number.isFinite(value) && value > 0 ? value : null;
+    } catch (_) { return null; }
+  }
+  function formatTime(ms) { return (ms / 1000).toFixed(2) + "秒"; }
+  function updateBest() { bestEl.textContent = bestMs === null ? "---" : formatTime(bestMs); }
+  updateBest();
+
+  function playSound() {
+    if (!soundToggle.checked) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioContext) audioContext = new AudioCtx();
+      if (audioContext.state === "suspended") audioContext.resume();
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(620, audioContext.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(900, audioContext.currentTime + 0.07);
+      gain.gain.setValueAtTime(0.12, audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.09);
+      osc.connect(gain); gain.connect(audioContext.destination);
+      osc.start(); osc.stop(audioContext.currentTime + 0.1);
+    } catch (_) { /* 効果音が使えなくてもゲームは続行 */ }
+  }
+
+  function distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  function makePosition(existing) {
+    const rect = field.getBoundingClientRect();
+    const radius = Math.min(TARGET_SIZE, rect.width * 0.18) / 2;
+    const pad = radius + 7;
+    const minX = pad, maxX = Math.max(pad, rect.width - pad);
+    const minY = pad, maxY = Math.max(pad, rect.height - pad);
+    const minDistance = radius * 2 + 13;
+
+    for (let i = 0; i < 350; i++) {
+      const p = {
+        x: minX + Math.random() * (maxX - minX),
+        y: minY + Math.random() * (maxY - minY)
+      };
+      const farFromOthers = existing.every(q => distance(p, q) >= minDistance);
+      const farFromLast = !lastPosition || distance(p, lastPosition) >= minDistance * 1.15;
+      if (farFromOthers && farFromLast) return p;
+    }
+
+    // 狭い画面でも配置を試せるよう、格子状の候補も確認する
+    const cols = 3, rows = 3;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const p = {
+        x: minX + (maxX - minX) * (c + 0.5) / cols,
+        y: minY + (maxY - minY) * (r + 0.5) / rows
+      };
+      if (existing.every(q => distance(p, q) >= minDistance * 0.82)) return p;
+    }
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  }
+
+  function addTarget() {
+    const p = makePosition(positions);
+    positions.push(p);
+    const target = document.createElement("button");
+    target.type = "button";
+    target.className = "target";
+    target.setAttribute("aria-label", "的をタップ");
+    target.style.left = p.x + "px";
+    target.style.top = p.y + "px";
+    target.addEventListener("pointerdown", event => {
+      event.preventDefault();
+      hitTarget(target, p);
+    }, { once: true });
+    field.appendChild(target);
+  }
+
+  function startGame() {
+    if (timerInterval !== null) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    count = 0; startedAt = 0; running = true;
+    positions = []; lastPosition = null;
+    field.replaceChildren();
+    countEl.textContent = "0 / " + TOTAL;
+    timerEl.textContent = "0.00秒";
+    messageEl.textContent = "的をタップ！最初のタップから計測開始。";
+    startArea.classList.add("hidden");
+    resultArea.classList.add("hidden");
+    for (let i = 0; i < 3; i++) addTarget();
+  }
+
+  function hitTarget(target, p) {
+    if (!running || !target.isConnected) return;
+    if (count === 0) {
+      startedAt = performance.now();
+      // Androidのブラウザでも表示を定期更新する
+      timerInterval = window.setInterval(updateTimer, 30);
+      updateTimer();
+    }
+    count++;
+    countEl.textContent = count + " / " + TOTAL;
+    playSound();
+    lastPosition = p;
+    positions = positions.filter(q => q !== p);
+    target.classList.add("pop");
+
+    if (count >= TOTAL) {
+      const elapsed = performance.now() - startedAt;
+      running = false;
+      if (timerInterval !== null) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      timerEl.textContent = formatTime(elapsed);
+      field.replaceChildren();
+      finishGame(elapsed);
+      return;
+    }
+
+    window.setTimeout(() => { if (running) addTarget(); }, 90);
+  }
+
+  function updateTimer() {
+    if (!running || count === 0) return;
+    timerEl.textContent = formatTime(performance.now() - startedAt);
+  }
+
+  function finishGame(elapsed) {
+    finalTimeEl.textContent = formatTime(elapsed);
+    let message = "20個クリア！おめでとう！";
+    if (bestMs === null || elapsed < bestMs) {
+      bestMs = elapsed;
+      try { localStorage.setItem("targetChallengeBest", String(bestMs)); } catch (_) {}
+      message += " 自己ベスト更新！";
+    }
+    updateBest();
+    resultMessageEl.textContent = message;
+    messageEl.textContent = "チャレンジ終了！";
+    resultArea.classList.remove("hidden");
+  }
+
+  document.getElementById("startBtn").addEventListener("click", startGame);
+  document.getElementById("retryBtn").addEventListener("click", startGame);
+
+  // 画面サイズが変わった場合も、次のゲームで正しい範囲に配置する
+  window.addEventListener("resize", () => {
+    if (!running) return;
+    // プレイ中の的はそのままにして、画面回転などでの誤操作を防ぐ
+  });
+})();
+</script>
+</body>
+</html>
